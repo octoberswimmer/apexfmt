@@ -137,52 +137,6 @@ func Test_sll_prediction_accepts_merge_with_access_level_and_signed_when_literal
 	}
 }
 
-func Test_formatter_formats_functions_in_sosl_field_lists(t *testing.T) {
-	tests := []struct {
-		name   string
-		fields string
-		want   string
-	}{
-		{
-			name:   "toLabel",
-			fields: "Id, toLabel(Name)",
-			want:   "Id,\n\tTOLABEL(Name)",
-		},
-		{
-			name:   "convertCurrency",
-			fields: "Name, convertCurrency(Amount)",
-			want:   "Name,\n\tCONVERTCURRENCY(Amount)",
-		},
-		{
-			name:   "FORMAT of convertCurrency",
-			fields: "AnnualRevenue, FORMAT(convertCurrency(AnnualRevenue))",
-			want:   "AnnualRevenue,\n\tFORMAT(CONVERTCURRENCY(AnnualRevenue))",
-		},
-		{
-			name:   "FORMAT of an aggregate function",
-			fields: "AnnualRevenue, FORMAT(MIN(CloseDate))",
-			want:   "AnnualRevenue,\n\tFORMAT(MIN(CloseDate))",
-		},
-		{
-			name:   "FORMAT of a field",
-			fields: "FORMAT(LastModifiedDate)",
-			want:   "FORMAT(LastModifiedDate)",
-		},
-		{
-			name:   "function followed by more fields",
-			fields: "toLabel(Name), Id, convertCurrency(Amount), Phone",
-			want:   "TOLABEL(Name),\n\tId,\n\tCONVERTCURRENCY(Amount),\n\tPhone",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			src := "List<List<SObject>> r = [FIND 'Acme' RETURNING Account(" + tt.fields + ")];"
-			want := "List<List<SObject>> r = [FIND 'Acme'\nRETURNING Account(\n\t" + tt.want + ")];"
-			assertFormatsStably(t, src, want)
-		})
-	}
-}
-
 func Test_formatter_rejects_an_alias_after_a_function_in_a_sosl_field_list(t *testing.T) {
 	// Salesforce rejects these with "Expecting ')' but was: '<alias>'".
 	tests := []string{

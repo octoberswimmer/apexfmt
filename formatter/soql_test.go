@@ -563,40 +563,50 @@ func TestSOSLWithModeClause(t *testing.T) {
 		}{
 			{
 				`[FIND 'Acme' RETURNING Account(Name) WITH USER_MODE]`,
-				`[FIND 'Acme'
-RETURNING Account(
-	Name)
-WITH USER_MODE]`,
+				`[
+	FIND 'Acme'
+	RETURNING
+		Account(Name)
+	WITH USER_MODE
+]`,
 			},
 			{
 				`[FIND 'Acme' IN ALL FIELDS RETURNING Account(Name) WITH SYSTEM_MODE]`,
-				`[FIND 'Acme'
-IN ALL FIELDS
-RETURNING Account(
-	Name)
-WITH SYSTEM_MODE]`,
+				`[
+	FIND 'Acme'
+	IN ALL FIELDS
+	RETURNING
+		Account(Name)
+	WITH SYSTEM_MODE
+]`,
 			},
 			{
 				`[FIND 'Acme' IN ALL FIELDS RETURNING Account(Name) WITH HIGHLIGHT]`,
-				`[FIND 'Acme'
-IN ALL FIELDS
-RETURNING Account(
-	Name)
-WITH HIGHLIGHT]`,
+				`[
+	FIND 'Acme'
+	IN ALL FIELDS
+	RETURNING
+		Account(Name)
+	WITH HIGHLIGHT
+]`,
 			},
 			{
 				`[FIND 'Acme' RETURNING Account(Name) WITH SPELL_CORRECTION]`,
-				`[FIND 'Acme'
-RETURNING Account(
-	Name)
-WITH SPELL_CORRECTION]`,
+				`[
+	FIND 'Acme'
+	RETURNING
+		Account(Name)
+	WITH SPELL_CORRECTION
+]`,
 			},
 			{
 				`[FIND 'Acme' RETURNING Account(Name) WITH SPELL_CORRECTION = false]`,
-				`[FIND 'Acme'
-RETURNING Account(
-	Name)
-WITH SPELL_CORRECTION = false]`,
+				`[
+	FIND 'Acme'
+	RETURNING
+		Account(Name)
+	WITH SPELL_CORRECTION = false
+]`,
 			},
 		}
 

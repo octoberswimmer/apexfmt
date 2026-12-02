@@ -21,10 +21,12 @@ func init() {
 	RootCmd.Flags().BoolP("list", "l", false, "list files whose formatting differs from apexfmt's")
 	RootCmd.Flags().BoolP("verbose", "v", false, "enable debug logging")
 	RootCmd.Flags().BoolP("soql", "s", false, "format SOQL query")
+	RootCmd.Flags().BoolP("anonymous", "a", false, "parse input as anonymous Apex (files ending in .apex always are)")
 
 	RootCmd.MarkFlagsMutuallyExclusive("write", "list")
 	RootCmd.MarkFlagsMutuallyExclusive("soql", "write")
 	RootCmd.MarkFlagsMutuallyExclusive("soql", "list")
+	RootCmd.MarkFlagsMutuallyExclusive("soql", "anonymous")
 
 }
 
@@ -41,13 +43,18 @@ var RootCmd = &cobra.Command{
 		write, _ := cmd.Flags().GetBool("write")
 		list, _ := cmd.Flags().GetBool("list")
 		verbose, _ := cmd.Flags().GetBool("verbose")
+		anonymous, _ := cmd.Flags().GetBool("anonymous")
 		if verbose {
 			log.SetLevel(log.DebugLevel)
 		}
 
 		formatters := []*formatter.Formatter{}
 		for _, filename := range args {
-			formatters = append(formatters, formatter.NewFormatter(filename, nil))
+			f := formatter.NewFormatter(filename, nil)
+			if anonymous {
+				f.SetAnonymous(true)
+			}
+			formatters = append(formatters, f)
 		}
 
 		if len(args) == 0 {
@@ -57,7 +64,7 @@ var RootCmd = &cobra.Command{
 			if list {
 				return fmt.Errorf("One or more files required for --list option")
 			}
-			formatters = append(formatters, formatter.NewFormatter("", os.Stdin))
+			formatters = append(formatters, formatter.NewFormatter("", os.Stdin).SetAnonymous(anonymous))
 		}
 
 		var wg sync.WaitGroup

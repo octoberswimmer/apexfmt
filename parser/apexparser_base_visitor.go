@@ -15,6 +15,18 @@ func (v *BaseApexParserVisitor) VisitTriggerCase(ctx *TriggerCaseContext) interf
 	return v.VisitChildren(ctx)
 }
 
+func (v *BaseApexParserVisitor) VisitAnonymousUnit(ctx *AnonymousUnitContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseApexParserVisitor) VisitAnonymousBlockMember(ctx *AnonymousBlockMemberContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseApexParserVisitor) VisitAnonymousMemberDeclaration(ctx *AnonymousMemberDeclarationContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
 func (v *BaseApexParserVisitor) VisitCompilationUnit(ctx *CompilationUnitContext) interface{} {
 	return v.VisitChildren(ctx)
 }
@@ -608,6 +620,10 @@ func (v *BaseApexParserVisitor) VisitSignedNumberValue(ctx *SignedNumberValueCon
 }
 
 func (v *BaseApexParserVisitor) VisitStringLiteralValue(ctx *StringLiteralValueContext) interface{} {
+	return v.VisitChildren(ctx)
+}
+
+func (v *BaseApexParserVisitor) VisitTextBlockLiteralValue(ctx *TextBlockLiteralValueContext) interface{} {
 	return v.VisitChildren(ctx)
 }
 

@@ -2,6 +2,7 @@ package formatter
 
 import (
 	"fmt"
+	"maps"
 	"strings"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -54,6 +55,25 @@ func (v *FormatVisitor) VisitTriggerBlock(ctx *parser.TriggerBlockContext) inter
 		statements = append(statements, v.visitRule(stmt).(string))
 	}
 	return "{\n" + indent(strings.Join(statements, "\n")) + "\n}"
+}
+
+func (v *FormatVisitor) VisitAnonymousUnit(ctx *parser.AnonymousUnitContext) interface{} {
+	members := []string{}
+	for _, m := range ctx.AllAnonymousBlockMember() {
+		members = append(members, v.visitRule(m).(string))
+	}
+	return strings.Join(members, "\n")
+}
+
+func (v *FormatVisitor) VisitAnonymousBlockMember(ctx *parser.AnonymousBlockMemberContext) interface{} {
+	if s := ctx.Statement(); s != nil {
+		return v.visitRule(s)
+	}
+	return v.Modifiers(ctx.AllModifier()) + v.visitRule(ctx.AnonymousMemberDeclaration()).(string)
+}
+
+func (v *FormatVisitor) VisitAnonymousMemberDeclaration(ctx *parser.AnonymousMemberDeclarationContext) interface{} {
+	return v.visitRule(ctx.GetChild(0).(antlr.RuleNode))
 }
 
 func (v *FormatVisitor) VisitTriggerStatement(ctx *parser.TriggerStatementContext) interface{} {
@@ -276,8 +296,16 @@ func (v *FormatVisitor) VisitSwitchStatement(ctx *parser.SwitchStatementContext)
 }
 
 func (v *FormatVisitor) VisitWhenControl(ctx *parser.WhenControlContext) interface{} {
-	return "when " + v.visitRule(ctx.WhenValue()).(string) + " " + v.visitRule(ctx.Block()).(string)
+	value := v.visitRule(ctx.WhenValue()).(string)
+	if !strings.HasPrefix(value, "\n") {
+		value = " " + value
+	}
+	return "when" + value + " " + v.visitRule(ctx.Block()).(string)
 }
+
+// maxWhenValuesLen is the length of the values of a when clause, joined with
+// ", ", above which they are written one to a line.
+const maxWhenValuesLen = 80
 
 func (v *FormatVisitor) VisitWhenValue(ctx *parser.WhenValueContext) interface{} {
 	switch {
@@ -292,7 +320,13 @@ func (v *FormatVisitor) VisitWhenValue(ctx *parser.WhenValueContext) interface{}
 		for _, w := range ctx.AllWhenLiteral() {
 			whenLiterals = append(whenLiterals, v.visitRule(w).(string))
 		}
-		return strings.Join(whenLiterals, ", ")
+		values := strings.Join(whenLiterals, ", ")
+		if len(whenLiterals) > 1 && len(values) > maxWhenValuesLen {
+			// As with a wrapped parameter list, the values start on the line
+			// after "when" and the block's brace follows the last value.
+			return "\n" + indent(strings.Join(whenLiterals, ",\n"))
+		}
+		return values
 	}
 }
 
@@ -300,8 +334,8 @@ func (v *FormatVisitor) VisitWhenLiteral(ctx *parser.WhenLiteralContext) interfa
 	if w := ctx.WhenLiteral(); w != nil {
 		return "(" + v.visitRule(w).(string) + ")"
 	}
-	if i := ctx.Id(); i != nil {
-		return v.visitRule(i)
+	if n := ctx.QualifiedName(); n != nil {
+		return v.visitRule(n)
 	}
 	if ctx.IntegerLiteral() != nil || ctx.LongLiteral() != nil {
 		return whenLiteralSigns(ctx) + ctx.GetStop().GetText()
@@ -1231,7 +1265,7 @@ func (v *FormatVisitor) VisitSoqlFunction(ctx *parser.SoqlFunctionContext) inter
 		locationValues := ctx.AllLocationValue()
 		loc1 := v.visitRule(locationValues[0]).(string)
 		loc2 := v.visitRule(locationValues[1]).(string)
-		unit := ctx.StringLiteral().GetText()
+		unit := ctx.GetChild(ctx.GetChildCount() - 2).(antlr.TerminalNode).GetText()
 		return "DISTANCE(" + loc1 + ", " + loc2 + ", " + unit + ")"
 	case ctx.FORMULA() != nil:
 		return "FORMULA(" + ctx.StringLiteral().GetText() + ")"
@@ -1293,6 +1327,10 @@ func (v *FormatVisitor) VisitSignedNumberValue(ctx *parser.SignedNumberValueCont
 }
 
 func (v *FormatVisitor) VisitStringLiteralValue(ctx *parser.StringLiteralValueContext) interface{} {
+	return ctx.GetText()
+}
+
+func (v *FormatVisitor) VisitTextBlockLiteralValue(ctx *parser.TextBlockLiteralValueContext) interface{} {
 	return ctx.GetText()
 }
 
@@ -1790,60 +1828,48 @@ func (v *FormatVisitor) VisitTypeArguments(ctx *parser.TypeArgumentsContext) int
 	return "<" + v.visitRule(ctx.TypeList()).(string) + ">"
 }
 
+// VisitSoslLiteral formats a SOSL query. As with a SOQL query, a query that
+// scores more than 3 in the ChainVisitor is wrapped: the brackets go on lines
+// of their own, each clause on an indented line of its own, and the objects
+// of the RETURNING clause one to a line below it. Other queries are written
+// on one line.
 func (v *FormatVisitor) VisitSoslLiteral(ctx *parser.SoslLiteralContext) interface{} {
-	if ctx.BoundExpression() != nil {
-		return "[\n" +
-			indent("FIND\n"+indent(v.visitRule(ctx.BoundExpression()).(string))+v.visitRule(ctx.SoslClauses()).(string)) + "]"
-
+	n := NewChainVisitor().visitRule(ctx).(int)
+	if n > 3 {
+		defer restoreWrap(wrap(v))
+	} else {
+		defer restoreWrap(unwrap(v))
 	}
-	return ctx.GetChild(0).(antlr.TerminalNode).GetText() + v.visitRule(ctx.SoslClauses()).(string) + "]"
+	var find string
+	if e := ctx.BoundExpression(); e != nil {
+		find = "FIND " + v.visitRule(e).(string)
+	} else {
+		find = findLiteralText(ctx.GetChild(0).(antlr.TerminalNode).GetText())
+	}
+	clauses := append([]string{find}, v.soslClauses(ctx.SoslClauses())...)
+	if v.wrap {
+		return "[\n" + indent(strings.Join(clauses, "\n")) + "\n]"
+	}
+	return "[" + strings.Join(clauses, " ") + "]"
 }
 
-func (v *FormatVisitor) VisitSoslClauses(ctx *parser.SoslClausesContext) interface{} {
-	var clauses strings.Builder
-	if i := ctx.InSearchGroup(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
+// findLiteralText returns FIND and the search string of a FindLiteral token,
+// which starts with "[", with FIND in upper case and one space before the
+// search string, as the other SOSL keywords are written.
+func findLiteralText(text string) string {
+	const ws = " \t\r\n\f\x00"
+	rest := strings.TrimLeft(strings.TrimPrefix(text, "["), ws)
+	rest = strings.TrimLeft(rest[len("FIND"):], ws)
+	return "FIND " + rest
+}
+
+// soslClauses formats each clause of a SOSL query after the search string.
+func (v *FormatVisitor) soslClauses(ctx parser.ISoslClausesContext) []string {
+	var clauses []string
+	for _, child := range ctx.GetChildren() {
+		clauses = append(clauses, v.visitRule(child.(antlr.RuleNode)).(string))
 	}
-	if i := ctx.ReturningFieldSpecList(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithDivisionAssign(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithDataCategory(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithSnippet(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithHighlight(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithSpellCorrection(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithNetworkIn(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithNetworkAssign(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithPricebookIdAssign(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithMetadataAssign(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.WithModeClause(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.LimitClause(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	if i := ctx.UpdateListClause(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
-	}
-	return clauses.String()
+	return clauses
 }
 
 func (v *FormatVisitor) VisitInSearchGroup(ctx *parser.InSearchGroupContext) interface{} {
@@ -1855,22 +1881,48 @@ func (v *FormatVisitor) VisitSearchGroup(ctx *parser.SearchGroupContext) interfa
 }
 
 func (v *FormatVisitor) VisitReturningFieldSpecList(ctx *parser.ReturningFieldSpecListContext) interface{} {
+	if v.wrap {
+		return "RETURNING\n" + indent(v.visitRule(ctx.FieldSpecList()).(string))
+	}
 	return "RETURNING " + v.visitRule(ctx.FieldSpecList()).(string)
 }
 
 func (v *FormatVisitor) VisitFieldSpecList(ctx *parser.FieldSpecListContext) interface{} {
+	sep := ", "
+	if v.wrap {
+		sep = ",\n"
+	}
 	list := []string{v.visitRule(ctx.FieldSpec()).(string)}
 	for _, f := range ctx.AllFieldSpecList() {
 		list = append(list, v.visitRule(f).(string))
 	}
-	return strings.Join(list, ",\n")
+	return strings.Join(list, sep)
 }
 
+// maxSoslFieldSpecLen is the length of the longest object of a RETURNING
+// clause, with its fields and clauses, that is written on one line.
+const maxSoslFieldSpecLen = 80
+
+// VisitFieldSpec formats an object of a RETURNING clause. Its fields and
+// clauses are written on one line when that line has at most
+// maxSoslFieldSpecLen characters. Otherwise each field and clause goes on an
+// indented line of its own, as in a wrapped SOQL query, and the closing
+// parenthesis on a line of its own.
 func (v *FormatVisitor) VisitFieldSpec(ctx *parser.FieldSpecContext) interface{} {
-	if ctx.FieldSpecClauses() == nil {
-		return v.visitRule(ctx.SoslId())
+	id := v.visitRule(ctx.SoslId()).(string)
+	c := ctx.FieldSpecClauses()
+	if c == nil {
+		return id
 	}
-	return v.visitRule(ctx.SoslId()).(string) + v.visitRule(ctx.FieldSpecClauses()).(string)
+	// Comments are written once; forget the ones written in the one-line
+	// form if it is not used.
+	written := maps.Clone(v.commentsOutput)
+	oneLine := id + v.fieldSpecClauses(c, false)
+	if !strings.Contains(oneLine, "\n") && len(oneLine) <= maxSoslFieldSpecLen {
+		return oneLine
+	}
+	v.commentsOutput = written
+	return id + v.fieldSpecClauses(c, true)
 }
 
 func (v *FormatVisitor) VisitWithModeClause(ctx *parser.WithModeClauseContext) interface{} {
@@ -1888,29 +1940,92 @@ func (v *FormatVisitor) VisitWithSpellCorrection(ctx *parser.WithSpellCorrection
 	if b := ctx.BooleanLiteral(); b != nil {
 		return "WITH SPELL_CORRECTION = " + strings.ToLower(b.GetText())
 	}
+	if e := ctx.BoundExpression(); e != nil {
+		return "WITH SPELL_CORRECTION = " + v.visitRule(e).(string)
+	}
 	return "WITH SPELL_CORRECTION"
 }
 
-func (v *FormatVisitor) VisitFieldSpecClauses(ctx *parser.FieldSpecClausesContext) interface{} {
-	var clauses strings.Builder
-	clauses.WriteString("(\n" + indent(v.visitRule(ctx.FieldList()).(string)))
+func (v *FormatVisitor) VisitWithDivisionAssign(ctx *parser.WithDivisionAssignContext) interface{} {
+	if e := ctx.BoundExpression(); e != nil {
+		return "WITH DIVISION = " + v.visitRule(e).(string)
+	}
+	return "WITH DIVISION = " + ctx.GetChild(3).(antlr.TerminalNode).GetText()
+}
+
+func (v *FormatVisitor) VisitWithDataCategory(ctx *parser.WithDataCategoryContext) interface{} {
+	return "WITH DATA CATEGORY " + v.visitRule(ctx.FilteringExpression()).(string)
+}
+
+func (v *FormatVisitor) VisitWithSnippet(ctx *parser.WithSnippetContext) interface{} {
+	if l := ctx.IntegerLiteral(); l != nil {
+		return "WITH SNIPPET (TARGET_LENGTH = " + l.GetText() + ")"
+	}
+	return "WITH SNIPPET"
+}
+
+func (v *FormatVisitor) VisitWithNetworkIn(ctx *parser.WithNetworkInContext) interface{} {
+	return "WITH NETWORK IN (" + v.visitRule(ctx.NetworkList()).(string) + ")"
+}
+
+func (v *FormatVisitor) VisitNetworkList(ctx *parser.NetworkListContext) interface{} {
+	network := ctx.GetChild(0).(antlr.TerminalNode).GetText()
+	if rest := ctx.NetworkList(); rest != nil {
+		return network + ", " + v.visitRule(rest).(string)
+	}
+	return network
+}
+
+func (v *FormatVisitor) VisitWithNetworkAssign(ctx *parser.WithNetworkAssignContext) interface{} {
+	return "WITH NETWORK = " + ctx.GetChild(3).(antlr.TerminalNode).GetText()
+}
+
+func (v *FormatVisitor) VisitWithPricebookIdAssign(ctx *parser.WithPricebookIdAssignContext) interface{} {
+	return "WITH PRICEBOOKID = " + ctx.GetChild(3).(antlr.TerminalNode).GetText()
+}
+
+func (v *FormatVisitor) VisitWithMetadataAssign(ctx *parser.WithMetadataAssignContext) interface{} {
+	return "WITH METADATA = " + ctx.GetChild(3).(antlr.TerminalNode).GetText()
+}
+
+// fieldSpecClauses formats the parenthesized fields and clauses of an object
+// of a RETURNING clause, on one line or, if wrapped, one to a line.
+func (v *FormatVisitor) fieldSpecClauses(ctx parser.IFieldSpecClausesContext, wrapped bool) string {
+	sep := " "
+	if wrapped {
+		defer restoreWrap(wrap(v))
+		sep = "\n"
+	} else {
+		defer restoreWrap(unwrap(v))
+	}
+	clauses := []string{v.visitRule(ctx.FieldList()).(string)}
 	if i := ctx.LogicalExpression(); i != nil {
-		clauses.WriteString("\nWHERE\n" + indent(v.visitRule(i).(string)))
+		if wrapped {
+			clauses = append(clauses, "WHERE\n"+indent(v.visitRule(i).(string)))
+		} else {
+			clauses = append(clauses, "WHERE "+v.visitRule(i).(string))
+		}
 	}
 	if i := ctx.SoslId(); i != nil {
-		clauses.WriteString("\nUSING LISTVIEW =  " + v.visitRule(i).(string))
+		clauses = append(clauses, "USING LISTVIEW = "+v.visitRule(i).(string))
 	}
 	if i := ctx.FieldOrderList(); i != nil {
-		clauses.WriteString("\nORDER BY " + v.visitRule(i).(string))
+		if wrapped {
+			clauses = append(clauses, "ORDER BY\n"+indent(v.visitRule(i).(string)))
+		} else {
+			clauses = append(clauses, "ORDER BY "+v.visitRule(i).(string))
+		}
 	}
 	if i := ctx.LimitClause(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
+		clauses = append(clauses, v.visitRule(i).(string))
 	}
 	if i := ctx.OffsetClause(); i != nil {
-		clauses.WriteString("\n" + v.visitRule(i).(string))
+		clauses = append(clauses, v.visitRule(i).(string))
 	}
-	clauses.WriteString(")")
-	return clauses.String()
+	if wrapped {
+		return "(\n" + indent(strings.Join(clauses, sep)) + "\n)"
+	}
+	return "(" + strings.Join(clauses, sep) + ")"
 }
 
 func (v *FormatVisitor) VisitFieldList(ctx *parser.FieldListContext) interface{} {
@@ -1931,7 +2046,11 @@ func (v *FormatVisitor) VisitFieldList(ctx *parser.FieldListContext) interface{}
 	for _, f := range ctx.AllFieldList() {
 		list = append(list, v.visitRule(f).(string))
 	}
-	return strings.Join(list, ",\n")
+	sep := ", "
+	if v.wrap {
+		sep = ",\n"
+	}
+	return strings.Join(list, sep)
 }
 
 func (v *FormatVisitor) VisitSoslId(ctx *parser.SoslIdContext) interface{} {

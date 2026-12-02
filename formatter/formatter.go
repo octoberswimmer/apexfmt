@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strings"
 	"unicode/utf8"
 
@@ -17,6 +18,7 @@ type Formatter struct {
 	reader    io.Reader
 	source    []byte
 	formatted []byte
+	anonymous bool
 }
 
 func (f *Formatter) SourceName() string {
@@ -55,15 +57,27 @@ func (e *errorListener) GetError() error {
 	return fmt.Errorf(strings.Join(e.errors, "\n"))
 }
 
+// NewFormatter returns a formatter for the named file, or for reader when
+// filename is empty.  A file whose name ends in .apex is parsed as anonymous
+// Apex.
 func NewFormatter(filename string, reader io.Reader) *Formatter {
 	if filename != "" {
 		return &Formatter{
-			filename: filename,
+			filename:  filename,
+			anonymous: strings.EqualFold(filepath.Ext(filename), ".apex"),
 		}
 	}
 	return &Formatter{
 		reader: reader,
 	}
+}
+
+// SetAnonymous sets whether the source is parsed as anonymous Apex: the
+// statements and member declarations of a script such as one run with
+// "sf apex run", without an enclosing class or trigger.
+func (f *Formatter) SetAnonymous(anonymous bool) *Formatter {
+	f.anonymous = anonymous
+	return f
 }
 
 func (f *Formatter) Formatted() (string, error) {
@@ -106,7 +120,11 @@ func (f *Formatter) Format() error {
 	// full LL prediction, which reports any real syntax errors.
 	engine, release := parser.AcquireParserEngine()
 	defer release()
-	parseTree, ok := parseSLL(engine, stream)
+	entry := compilationUnit
+	if f.anonymous {
+		entry = anonymousUnit
+	}
+	parseTree, ok := parseSLLWith(engine, stream, entry)
 	if !ok {
 		stream.Seek(0)
 		p := engine.NewApexParser(stream)
@@ -115,7 +133,7 @@ func (f *Formatter) Format() error {
 		p.AddErrorListener(errListener)
 		// p.AddErrorListener(antlr.NewDiagnosticErrorListener(false))
 
-		parseTree = p.CompilationUnit()
+		parseTree = entry(p)
 
 		// Check if there were any syntax errors during parsing
 		if errListener.HasErrors() {
@@ -131,6 +149,11 @@ func (f *Formatter) Format() error {
 	}
 	out = removeExtraCommentIndentation(out)
 	out = strings.TrimRight(out, " \t\n")
+	if out == "" {
+		// An anonymous unit can be empty.
+		f.formatted = []byte{}
+		return nil
+	}
 	f.formatted = append([]byte(out), '\n')
 	return nil
 }
@@ -163,10 +186,20 @@ func (b *bailErrorStrategy) RecoverInline(_ antlr.Parser) antlr.Token {
 
 func (b *bailErrorStrategy) Sync(_ antlr.Parser) {}
 
-// parseSLL parses the token stream with SLL prediction. It returns false when
-// the parser hit a syntax error, which may or may not be a real error in the
-// source; the caller must then parse again with LL prediction.
-func parseSLL(engine *parser.ParserEngine, stream *antlr.CommonTokenStream) (tree parser.ICompilationUnitContext, ok bool) {
+func compilationUnit(p *parser.ApexParser) antlr.ParserRuleContext { return p.CompilationUnit() }
+
+func anonymousUnit(p *parser.ApexParser) antlr.ParserRuleContext { return p.AnonymousUnit() }
+
+// parseSLL parses the token stream as a compilation unit with SLL prediction.
+func parseSLL(engine *parser.ParserEngine, stream *antlr.CommonTokenStream) (tree antlr.ParserRuleContext, ok bool) {
+	return parseSLLWith(engine, stream, compilationUnit)
+}
+
+// parseSLLWith parses the token stream with the entry rule and SLL
+// prediction. It returns false when the parser hit a syntax error, which may
+// or may not be a real error in the source; the caller must then parse again
+// with LL prediction.
+func parseSLLWith(engine *parser.ParserEngine, stream *antlr.CommonTokenStream, entry func(*parser.ApexParser) antlr.ParserRuleContext) (tree antlr.ParserRuleContext, ok bool) {
 	defer func() {
 		if r := recover(); r != nil {
 			if _, bailed := r.(errBail); !bailed {
@@ -179,7 +212,7 @@ func parseSLL(engine *parser.ParserEngine, stream *antlr.CommonTokenStream) (tre
 	p.RemoveErrorListeners()
 	p.SetErrorHandler(&bailErrorStrategy{DefaultErrorStrategy: antlr.NewDefaultErrorStrategy()})
 	p.GetInterpreter().SetPredictionMode(antlr.PredictionModeSLL)
-	return p.CompilationUnit(), true
+	return entry(p), true
 }
 
 func (f *Formatter) Write() error {

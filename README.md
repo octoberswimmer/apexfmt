@@ -29,6 +29,10 @@ Pre-built binaries for Linux, macOS, and Windows are also available on the
 $ apexfmt -w sfdx/main/default/classes/*.cls sfdx/main/default/triggers/*.trigger
 ```
 
+Files whose names end in `.apex` are parsed as anonymous Apex: statements and
+member declarations without an enclosing class, as run with `sf apex run`.
+Use `--anonymous` (`-a`) to parse standard input or other files that way.
+
 apexfmt sets the Go garbage collector target to 200 unless the `GOGC`
 environment variable is set, which cuts the CPU time spent formatting by about
 a third. Peak memory rises when many files are formatted at once; set

@@ -13,6 +13,15 @@ type ApexParserListener interface {
 	// EnterTriggerCase is called when entering the triggerCase production.
 	EnterTriggerCase(c *TriggerCaseContext)
 
+	// EnterAnonymousUnit is called when entering the anonymousUnit production.
+	EnterAnonymousUnit(c *AnonymousUnitContext)
+
+	// EnterAnonymousBlockMember is called when entering the anonymousBlockMember production.
+	EnterAnonymousBlockMember(c *AnonymousBlockMemberContext)
+
+	// EnterAnonymousMemberDeclaration is called when entering the anonymousMemberDeclaration production.
+	EnterAnonymousMemberDeclaration(c *AnonymousMemberDeclarationContext)
+
 	// EnterCompilationUnit is called when entering the compilationUnit production.
 	EnterCompilationUnit(c *CompilationUnitContext)
 
@@ -460,6 +469,9 @@ type ApexParserListener interface {
 	// EnterStringLiteralValue is called when entering the stringLiteralValue production.
 	EnterStringLiteralValue(c *StringLiteralValueContext)
 
+	// EnterTextBlockLiteralValue is called when entering the textBlockLiteralValue production.
+	EnterTextBlockLiteralValue(c *TextBlockLiteralValueContext)
+
 	// EnterDateLiteralValue is called when entering the dateLiteralValue production.
 	EnterDateLiteralValue(c *DateLiteralValueContext)
 
@@ -648,6 +660,15 @@ type ApexParserListener interface {
 
 	// ExitTriggerCase is called when exiting the triggerCase production.
 	ExitTriggerCase(c *TriggerCaseContext)
+
+	// ExitAnonymousUnit is called when exiting the anonymousUnit production.
+	ExitAnonymousUnit(c *AnonymousUnitContext)
+
+	// ExitAnonymousBlockMember is called when exiting the anonymousBlockMember production.
+	ExitAnonymousBlockMember(c *AnonymousBlockMemberContext)
+
+	// ExitAnonymousMemberDeclaration is called when exiting the anonymousMemberDeclaration production.
+	ExitAnonymousMemberDeclaration(c *AnonymousMemberDeclarationContext)
 
 	// ExitCompilationUnit is called when exiting the compilationUnit production.
 	ExitCompilationUnit(c *CompilationUnitContext)
@@ -1095,6 +1116,9 @@ type ApexParserListener interface {
 
 	// ExitStringLiteralValue is called when exiting the stringLiteralValue production.
 	ExitStringLiteralValue(c *StringLiteralValueContext)
+
+	// ExitTextBlockLiteralValue is called when exiting the textBlockLiteralValue production.
+	ExitTextBlockLiteralValue(c *TextBlockLiteralValueContext)
 
 	// ExitDateLiteralValue is called when exiting the dateLiteralValue production.
 	ExitDateLiteralValue(c *DateLiteralValueContext)

@@ -192,3 +192,70 @@ func (v *ChainVisitor) VisitForClauses(ctx *parser.ForClausesContext) interface{
 func (v *ChainVisitor) VisitArth2Expression(ctx *parser.Arth2ExpressionContext) interface{} {
 	return 1 + v.visitRule(ctx.Expression(0)).(int) + v.visitRule(ctx.Expression(1)).(int)
 }
+
+// VisitSoslLiteral scores a SOSL query as VisitQuery scores a SOQL query:
+// one for the search string, one for each clause or data category selection,
+// and for each object of the RETURNING clause, one plus its fields and
+// clauses.
+func (v *ChainVisitor) VisitSoslLiteral(ctx *parser.SoslLiteralContext) interface{} {
+	return 1 + v.visitRule(ctx.SoslClauses()).(int)
+}
+
+func (v *ChainVisitor) VisitSoslClauses(ctx *parser.SoslClausesContext) interface{} {
+	score := 0
+	for _, child := range ctx.GetChildren() {
+		switch c := child.(type) {
+		case *parser.ReturningFieldSpecListContext:
+			score += v.visitRule(c.FieldSpecList()).(int)
+		case *parser.WithDataCategoryContext:
+			score += len(c.FilteringExpression().AllDataCategorySelection())
+		default:
+			score++
+		}
+	}
+	return score
+}
+
+func (v *ChainVisitor) VisitFieldSpecList(ctx *parser.FieldSpecListContext) interface{} {
+	score := v.visitRule(ctx.FieldSpec()).(int)
+	for _, f := range ctx.AllFieldSpecList() {
+		score += v.visitRule(f).(int)
+	}
+	return score
+}
+
+func (v *ChainVisitor) VisitFieldSpec(ctx *parser.FieldSpecContext) interface{} {
+	score := 1
+	if c := ctx.FieldSpecClauses(); c != nil {
+		score += v.visitRule(c).(int)
+	}
+	return score
+}
+
+func (v *ChainVisitor) VisitFieldSpecClauses(ctx *parser.FieldSpecClausesContext) interface{} {
+	score := v.visitRule(ctx.FieldList()).(int)
+	if l := ctx.LogicalExpression(); l != nil {
+		score += v.visitRule(l).(int)
+	}
+	if ctx.SoslId() != nil {
+		score++
+	}
+	if o := ctx.FieldOrderList(); o != nil {
+		score += len(o.AllFieldOrder())
+	}
+	if ctx.LimitClause() != nil {
+		score++
+	}
+	if ctx.OffsetClause() != nil {
+		score++
+	}
+	return score
+}
+
+func (v *ChainVisitor) VisitFieldList(ctx *parser.FieldListContext) interface{} {
+	score := 1
+	for _, f := range ctx.AllFieldList() {
+		score += v.visitRule(f).(int)
+	}
+	return score
+}

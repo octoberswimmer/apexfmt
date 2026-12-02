@@ -13,6 +13,15 @@ type ApexParserVisitor interface {
 	// Visit a parse tree produced by ApexParser#triggerCase.
 	VisitTriggerCase(ctx *TriggerCaseContext) interface{}
 
+	// Visit a parse tree produced by ApexParser#anonymousUnit.
+	VisitAnonymousUnit(ctx *AnonymousUnitContext) interface{}
+
+	// Visit a parse tree produced by ApexParser#anonymousBlockMember.
+	VisitAnonymousBlockMember(ctx *AnonymousBlockMemberContext) interface{}
+
+	// Visit a parse tree produced by ApexParser#anonymousMemberDeclaration.
+	VisitAnonymousMemberDeclaration(ctx *AnonymousMemberDeclarationContext) interface{}
+
 	// Visit a parse tree produced by ApexParser#compilationUnit.
 	VisitCompilationUnit(ctx *CompilationUnitContext) interface{}
 
@@ -459,6 +468,9 @@ type ApexParserVisitor interface {
 
 	// Visit a parse tree produced by ApexParser#stringLiteralValue.
 	VisitStringLiteralValue(ctx *StringLiteralValueContext) interface{}
+
+	// Visit a parse tree produced by ApexParser#textBlockLiteralValue.
+	VisitTextBlockLiteralValue(ctx *TextBlockLiteralValueContext) interface{}
 
 	// Visit a parse tree produced by ApexParser#dateLiteralValue.
 	VisitDateLiteralValue(ctx *DateLiteralValueContext) interface{}

@@ -3,6 +3,7 @@ package formatter
 import (
 	"fmt"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/antlr4-go/antlr/v4"
@@ -602,20 +603,549 @@ BillingPostalCode = '90210'
 			},
 			{
 				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, toLabel(Name), convertCurrency(AnnualRevenue), FORMAT(convertCurrency(AnnualRevenue)))];`,
-				`List<List<SObject>> r = [FIND 'Acme'
-RETURNING Account(
-	Id,
-	TOLABEL(Name),
-	CONVERTCURRENCY(AnnualRevenue),
-	FORMAT(CONVERTCURRENCY(AnnualRevenue)))];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(
+			Id,
+			TOLABEL(Name),
+			CONVERTCURRENCY(AnnualRevenue),
+			FORMAT(CONVERTCURRENCY(AnnualRevenue))
+		)
+];`,
 			},
 			{
 				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(toLabel(Name), Id, Phone)];`,
-				`List<List<SObject>> r = [FIND 'Acme'
-RETURNING Account(
-	TOLABEL(Name),
-	Id,
-	Phone)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(TOLABEL(Name), Id, Phone)
+];`,
+			},
+			// Qualified enum values in when clauses
+			{
+				`switch on x { when System.LoggingLevel.DEBUG, ns.Outer.Kind.FIRST { } when (Other.VALUE) { } when VALUE { } when else { } }`,
+				`switch on x {
+	when System.LoggingLevel.DEBUG, ns.Outer.Kind.FIRST {}
+	when (Other.VALUE) {}
+	when VALUE {}
+	when else {}
+}`,
+			},
+			// Multiline string literals in SOQL and SOSL values
+			{
+				`List<Account> r = [SELECT Id FROM Account WHERE Name = '''
+Acme'''];`,
+				`List<Account> r = [SELECT Id FROM Account WHERE Name = '''
+Acme'''];`,
+			},
+			{
+				`List<Account> r = [SELECT Id FROM Account WHERE Name IN ('a', '''
+b''')];`,
+				`List<Account> r = [SELECT Id FROM Account WHERE Name IN ('a', '''
+b''')];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = '''
+Global'''];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = '''
+Global'''];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK IN ('a', '''
+b''')];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK IN ('a', '''
+b''')];`,
+			},
+			{
+				`List<Account> r = [SELECT Id FROM Account WHERE DISTANCE(BillingAddress, GEOLOCATION(1, 2), '''
+mi''') < 10];`,
+				`List<Account> r = [SELECT Id FROM Account WHERE DISTANCE(BillingAddress, GEOLOCATION(1, 2), '''
+mi''') < 10];`,
+			},
+			{
+				`List<Account> r = [SELECT Id FROM Account WHERE Name LIKE '''
+Ac%''' AND Tags__c INCLUDES ('''
+x''')];`,
+				`List<Account> r = [
+	SELECT
+		Id
+	FROM
+		Account
+	WHERE
+		Name LIKE '''
+Ac%''' AND
+		Tags__c INCLUDES ('''
+x''')
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK = '''
+n'''];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK = '''
+n'''];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH PRICEBOOKID = '''
+p'''];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH PRICEBOOKID = '''
+p'''];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH METADATA = '''
+LABELS'''];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH METADATA = '''
+LABELS'''];`,
+			},
+			// A SOSL query that scores at most 3 (the search string, each clause, and each RETURNING
+			// object plus its fields and clauses) stays on one line
+			{
+				`List<List<SObject>> r = [find 'Acme' in all fields returning Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' IN ALL FIELDS RETURNING Account];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND :term RETURNING Account(Name)];`,
+				`List<List<SObject>> r = [FIND :term RETURNING Account(Name)];`,
+			},
+			{
+				`System.debug([FIND 'Acme' RETURNING Contact]);`,
+				`System.debug([FIND 'Acme' RETURNING Contact]);`,
+			},
+			// A SOSL query that scores more than 3 is wrapped, as a SOQL query is
+			{
+				`List<List<SObject>> r = [FIND 'Acme' IN ALL FIELDS RETURNING Account LIMIT 10];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	IN ALL FIELDS
+	RETURNING
+		Account
+	LIMIT 10
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND :term RETURNING Account(Id, Name)];`,
+				`List<List<SObject>> r = [
+	FIND :term
+	RETURNING
+		Account(Id, Name)
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account, Contact, Lead];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account,
+		Contact,
+		Lead
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DATA CATEGORY Geography__c AT Asia__c AND Product__c BELOW All__c];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account
+	WITH DATA CATEGORY Geography__c AT Asia__c AND Product__c BELOW All__c
+];`,
+			},
+			{
+				`System.debug([FIND 'Acme' RETURNING Account(Id, Name)]);`,
+				`System.debug([
+	FIND 'Acme'
+	RETURNING
+		Account(Id, Name)
+]);`,
+			},
+			// A RETURNING object whose fields and clauses fit in 80 characters stays on one line;
+			// a longer one, or one with several conditions or a line comment, is wrapped
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, Name, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(Id, Name, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, Name, AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(
+			Id,
+			Name,
+			AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA
+		)
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND :term IN NAME FIELDS RETURNING Account(Id, Name, Industry, AnnualRevenue, NumberOfEmployees, BillingCity WHERE Industry = 'Tech' ORDER BY Name DESC, Id LIMIT 5 OFFSET 2), Lead];`,
+				`List<List<SObject>> r = [
+	FIND :term
+	IN NAME FIELDS
+	RETURNING
+		Account(
+			Id,
+			Name,
+			Industry,
+			AnnualRevenue,
+			NumberOfEmployees,
+			BillingCity
+			WHERE
+				Industry = 'Tech'
+			ORDER BY
+				Name DESC,
+				Id
+			LIMIT 5
+			OFFSET 2
+		),
+		Lead
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id WHERE Industry = 'Tech' AND AnnualRevenue > 100)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(
+			Id
+			WHERE
+				Industry = 'Tech' AND
+				AnnualRevenue > 100
+		)
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, // the id
+Name), Contact];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(
+			Id, // the id
+			Name
+		),
+		Contact
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, Name USING ListView = Recent)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(Id, Name USING LISTVIEW = Recent)
+];`,
+			},
+			// Functions in the field list of a RETURNING object, in upper case
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Id, toLabel(Name))];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(Id, TOLABEL(Name))
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(Name, convertCurrency(Amount))];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(Name, CONVERTCURRENCY(Amount))
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(AnnualRevenue, FORMAT(convertCurrency(AnnualRevenue)))];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(AnnualRevenue, FORMAT(CONVERTCURRENCY(AnnualRevenue)))
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(AnnualRevenue, FORMAT(MIN(CloseDate)))];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(AnnualRevenue, FORMAT(MIN(CloseDate)))
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(FORMAT(LastModifiedDate))];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(FORMAT(LastModifiedDate))];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account(toLabel(Name), Id, convertCurrency(Amount), Phone)];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account(TOLABEL(Name), Id, CONVERTCURRENCY(Amount), Phone)
+];`,
+			},
+			// Each SOSL WITH clause, with its keywords in upper case
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with division = 'Global'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = 'Global'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = :division];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = :division];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DATA CATEGORY Geography__c AT (Asia__c, Europe__c) AND Product__c BELOW All__c];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account
+	WITH DATA CATEGORY Geography__c AT (Asia__c, Europe__c) AND Product__c BELOW All__c
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SNIPPET];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SNIPPET];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SNIPPET (target_length=120)];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SNIPPET (TARGET_LENGTH = 120)];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK IN ('a','b')];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK IN ('a', 'b')];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK = 'a'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK = 'a'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH PRICEBOOKID = '01s'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH PRICEBOOKID = '01s'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH METADATA = 'LABELS'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH METADATA = 'LABELS'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SPELL_CORRECTION = :correct];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SPELL_CORRECTION = :correct];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with spell_correction = :settings.Correct__c];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SPELL_CORRECTION = :settings.Correct__c];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SPELL_CORRECTION = TRUE];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SPELL_CORRECTION = true];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = :settings.Division__c];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH DIVISION = :settings.Division__c];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with network = 'a'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK = 'a'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with pricebookid = '01s'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH PRICEBOOKID = '01s'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with metadata = 'LABELS'];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH METADATA = 'LABELS'];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with snippet];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH SNIPPET];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account with network in ('a')];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account WITH NETWORK IN ('a')];`,
+			},
+			// Several SOSL WITH clauses, each on its own line
+			{
+				`List<List<SObject>> r = [FIND 'Acme' returning Account with snippet (target_length = 120) with spell_correction = :correct with network in ('a','b','c')];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	RETURNING
+		Account
+	WITH SNIPPET (TARGET_LENGTH = 120)
+	WITH SPELL_CORRECTION = :correct
+	WITH NETWORK IN ('a', 'b', 'c')
+];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND 'Acme' IN ALL FIELDS RETURNING Account(Id, Name WHERE Name LIKE 'A%' ORDER BY Name LIMIT 10), Contact(Id, FirstName, LastName) WITH DIVISION = 'Global' WITH DATA CATEGORY Geography__c AT (Asia__c, Europe__c) AND Product__c BELOW All__c WITH SNIPPET (TARGET_LENGTH = 120) LIMIT 50];`,
+				`List<List<SObject>> r = [
+	FIND 'Acme'
+	IN ALL FIELDS
+	RETURNING
+		Account(Id, Name WHERE Name LIKE 'A%' ORDER BY Name LIMIT 10),
+		Contact(Id, FirstName, LastName)
+	WITH DIVISION = 'Global'
+	WITH DATA CATEGORY Geography__c AT (Asia__c, Europe__c) AND Product__c BELOW All__c
+	WITH SNIPPET (TARGET_LENGTH = 120)
+	LIMIT 50
+];`,
+			},
+			// Qualified when values, written without whitespace
+			{
+				`switch on x { when System . LoggingLevel . ERROR { } }`,
+				`switch on x {
+	when System.LoggingLevel.ERROR {}
+}`,
+			},
+			{
+				`switch on x { when ( ( Other.VALUE ) ), (ns.Kind.B) { } }`,
+				`switch on x {
+	when ((Other.VALUE)), (ns.Kind.B) {}
+}`,
+			},
+			{
+				`switch on x {
+// before
+when System.LoggingLevel.DEBUG { // after value
+}
+when else {}
+}`,
+				`switch on x {
+	// before
+	when System.LoggingLevel.DEBUG { // after value
+	}
+	when else {}
+}`,
+			},
+			{
+				`switch on x { when System.LoggingLevel.DEBUG, System.LoggingLevel.FINE, System.LoggingLevel.FINER, System.LoggingLevel.FINEST, System.LoggingLevel.INFO { } }`,
+				`switch on x {
+	when
+		System.LoggingLevel.DEBUG,
+		System.LoggingLevel.FINE,
+		System.LoggingLevel.FINER,
+		System.LoggingLevel.FINEST,
+		System.LoggingLevel.INFO {}
+}`,
+			},
+			{
+				`switch on x { when System.LoggingLevel.ERROR { System.debug('e'); } when else { return; } }`,
+				`switch on x {
+	when System.LoggingLevel.ERROR {
+		System.debug('e');
+	}
+	when else {
+		return;
+	}
+}`,
+			},
+			// When values longer than 80 characters, joined with ", ", are written one to a
+			// line after "when", and the block's brace follows the last value
+			{
+				`switch on s { when 'aaaaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbbbbbbbb', 'cccccccccccccccccccccccccc', 'dddddddddddddddddddddddddd' { System.debug(1); } }`,
+				`switch on s {
+	when
+		'aaaaaaaaaaaaaaaaaaaa',
+		'bbbbbbbbbbbbbbbbbbbbbbbb',
+		'cccccccccccccccccccccccccc',
+		'dddddddddddddddddddddddddd' {
+		System.debug(1);
+	}
+}`,
+			},
+			{
+				`switch on c { when RED, GREENNNNNNNNNNNNNNNNNNNNNNN, BLUEEEEEEEEEEEEEEEEEEEEEEEEEEEE, YELLOWWWWWWWWWWWWWWWWWWW { } when else { } }`,
+				`switch on c {
+	when
+		RED,
+		GREENNNNNNNNNNNNNNNNNNNNNNN,
+		BLUEEEEEEEEEEEEEEEEEEEEEEEEEEEE,
+		YELLOWWWWWWWWWWWWWWWWWWW {}
+	when else {}
+}`,
+			},
+			{
+				`switch on n { when 1000000000, 2000000000, 3000000000L, 4000000000L, -5000000000L, 6000000000L, 7000000000L { } }`,
+				`switch on n {
+	when
+		1000000000,
+		2000000000,
+		3000000000L,
+		4000000000L,
+		-5000000000L,
+		6000000000L,
+		7000000000L {}
+}`,
+			},
+			// 80 characters stay on one line
+			{
+				`switch on s { when 'aaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbb', 'cccccccccccccccccc', 'dddddddddddd' { } }`,
+				`switch on s {
+	when 'aaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbb', 'cccccccccccccccccc', 'dddddddddddd' {}
+}`,
+			},
+			// 81 characters are wrapped
+			{
+				`switch on s { when 'aaaaaaaaaaaaaaaaaa', 'bbbbbbbbbbbbbbbbbb', 'cccccccccccccccccc', 'ddddddddddddd' { } }`,
+				`switch on s {
+	when
+		'aaaaaaaaaaaaaaaaaa',
+		'bbbbbbbbbbbbbbbbbb',
+		'cccccccccccccccccc',
+		'ddddddddddddd' {}
+}`,
+			},
+			{
+				`switch on s { when 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' { } }`,
+				`switch on s {
+	when 'xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx' {}
+}`,
+			},
+			{
+				`switch on s {
+when 'aaaaaaaaaaaaaaaaaaaa', // first
+'bbbbbbbbbbbbbbbbbbbbbbbb', 'cccccccccccccccccccccccccc', 'dddddddddddddddddddddddddd' { }
+}`,
+				`switch on s {
+	when
+		'aaaaaaaaaaaaaaaaaaaa', // first
+		'bbbbbbbbbbbbbbbbbbbbbbbb',
+		'cccccccccccccccccccccccccc',
+		'dddddddddddddddddddddddddd' {}
+}`,
+			},
+			{
+				`switch on s { when '''
+text block value that is long''', 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' { } }`,
+				`switch on s {
+	when
+		'''
+text block value that is long''',
+		'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee' {}
+}`,
+			},
+			// FIND in upper case, with one space before the search string
+			{
+				`List<List<SObject>> r = [find 'Acme' RETURNING Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account];`,
+			},
+			{
+				`List<List<SObject>> r = [Find 'Acme' RETURNING Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account];`,
+			},
+			{
+				`List<List<SObject>> r = [ find 'Acme' RETURNING Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account];`,
+			},
+			{
+				`List<List<SObject>> r = [FIND
+	'Acme' RETURNING Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account];`,
+			},
+			{
+				`List<List<SObject>> r = [fInD    'Acme' returning Account];`,
+				`List<List<SObject>> r = [FIND 'Acme' RETURNING Account];`,
+			},
+			// The search string of a SOSL query, as written
+			{
+				`List<List<SObject>> r = [find 'Acme  find \'x\' OR "Big Co"*' IN NAME FIELDS RETURNING Account];`,
+				`List<List<SObject>> r = [FIND 'Acme  find \'x\' OR "Big Co"*' IN NAME FIELDS RETURNING Account];`,
 			},
 		}
 	dmp := diffmatchpatch.New()
@@ -1318,6 +1848,196 @@ void update();
 				t.Errorf("unexpected format.  expected:\n%q\ngot:\n%q\ndiff:\n%s\n", tt.output, out, dmp.DiffPrettyText(diffs))
 			}
 			assertIdempotent(t, out, func(p *parser.ApexParser) antlr.RuleNode { return p.CompilationUnit() })
+		})
+	}
+}
+
+// TestAnonymousUnit formats anonymous Apex, as in a .apex file or with
+// --anonymous: the statements and member declarations of a script, written
+// as they would be in a method body or a class. Go removes carriage returns
+// from raw string literals, so inputs with CRLF line endings are built with
+// strings.ReplaceAll.
+func TestAnonymousUnit(t *testing.T) {
+	tests := []struct {
+		name   string
+		input  string
+		output string
+	}{
+		{
+			name: "formats anonymous apex",
+			input: `Integer i = 1;
+// count
+System.debug(i);
+if (i > 0) { i++; }
+public static void log(String s) { System.debug(s); }
+private class Inner { Integer x; }
+Integer p { get; set; }
+`,
+			output: `Integer i = 1;
+// count
+System.debug(i);
+if (i > 0) {
+	i++;
+}
+public static void log(String s) {
+	System.debug(s);
+}
+private class Inner {
+	Integer x;
+}
+Integer p {get; set;}
+`,
+		},
+		{
+			name: "formats declarations and queries in anonymous apex",
+			input: `@IsTest
+static void t() {}
+List<Account> accs = [SELECT Id, Name, Industry, AnnualRevenue, NumberOfEmployees, BillingCity FROM Account WHERE Industry = :industry];
+insert new Account(Name = 'x');
+for (Account a : accs) { a.Name = a.Name + '!'; }
+enum Color { RED, GREEN }
+interface Shape { Decimal area(); }
+`,
+			output: `@IsTest
+static void t() {}
+List<Account> accs = [
+	SELECT
+		Id,
+		Name,
+		Industry,
+		AnnualRevenue,
+		NumberOfEmployees,
+		BillingCity
+	FROM
+		Account
+	WHERE
+		Industry = :industry
+];
+insert new Account(Name = 'x');
+for (Account a : accs) {
+	a.Name = a.Name + '!';
+}
+enum Color { RED, GREEN }
+interface Shape {
+	Decimal area();
+}
+`,
+		},
+		{
+			name: "leading, trailing, block and final comments",
+			input: `// header comment
+
+
+Integer i = 1;   // trailing
+
+
+/* block */
+System.debug(i);
+// final comment
+`,
+			output: `// header comment
+Integer i = 1; // trailing
+
+/* block */
+System.debug(i);
+// final comment
+`,
+		},
+		{
+			name: "only a comment",
+			input: `// only a comment
+`,
+			output: `// only a comment
+`,
+		},
+		{
+			name: "several blank lines become one",
+			input: `System.debug(1);
+
+
+
+System.debug(2);
+`,
+			output: `System.debug(1);
+
+System.debug(2);
+`,
+		},
+		{
+			name: "indented statements start at the first column",
+			input: `    Integer i = 1;
+		System.debug(i);`,
+			output: `Integer i = 1;
+System.debug(i);
+`,
+		},
+		{
+			name: "CRLF line endings",
+			input: strings.ReplaceAll(`System.debug(1);
+System.debug(2);
+`, "\n", "\r\n"),
+			output: `System.debug(1);
+System.debug(2);
+`,
+		},
+		{
+			name:  "no final newline",
+			input: `System.debug(1);`,
+			output: `System.debug(1);
+`,
+		},
+		{
+			name: "fields and properties with modifiers",
+			input: `static Integer count=0;
+private static final String NAME='x';
+public Integer p { get; private set; }
+Integer i=1;
+@TestVisible private static Boolean flag;
+`,
+			output: `static Integer count = 0;
+private static final String NAME = 'x';
+public Integer p {
+	get;
+	private set;
+}
+Integer i = 1;
+@TestVisible
+private static Boolean flag;
+`,
+		},
+		{
+			name:   "empty input",
+			input:  ``,
+			output: ``,
+		},
+		{
+			name: "blank lines",
+			input: `
+
+`,
+			output: ``,
+		},
+		{
+			name:   "whitespace and a CRLF line ending",
+			input:  strings.ReplaceAll(" \t\n", "\n", "\r\n"),
+			output: ``,
+		},
+	}
+	dmp := diffmatchpatch.New()
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			out, err := NewFormatter("", strings.NewReader(tt.input)).SetAnonymous(true).Formatted()
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if out != tt.output {
+				diffs := dmp.DiffMain(tt.output, out, false)
+				t.Errorf("unexpected format.  expected:\n%q\ngot:\n%q\ndiff:\n%s\n", tt.output, out, dmp.DiffPrettyText(diffs))
+			}
+			again, err := NewFormatter("", strings.NewReader(out)).SetAnonymous(true).Formatted()
+			if err != nil || again != out {
+				t.Errorf("not idempotent: format(format(x)) != format(x)\nfirst:\n%q\nsecond:\n%q\n(%v)", out, again, err)
+			}
 		})
 	}
 }

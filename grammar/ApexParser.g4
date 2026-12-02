@@ -50,6 +50,28 @@ triggerCase
     : (BEFORE|AFTER) (INSERT|UPDATE|DELETE|UNDELETE)
     ;
 
+// entry point for anonymous Apex, such as a script run with "sf apex run":
+// statements and member declarations without an enclosing class
+anonymousUnit
+    : anonymousBlockMember* EOF
+    ;
+
+anonymousBlockMember
+    : statement
+    | modifier* anonymousMemberDeclaration
+    ;
+
+// the member declarations of a class except constructors, which anonymous
+// Apex cannot declare
+anonymousMemberDeclaration
+    : methodDeclaration
+    | fieldDeclaration
+    | interfaceDeclaration
+    | classDeclaration
+    | enumDeclaration
+    | propertyDeclaration
+    ;
+
 // entry point for Apex class files
 compilationUnit
     : typeDeclaration EOF
@@ -339,7 +361,7 @@ whenLiteral
     | StringLiteral
     | TextBlockLiteral
     | NULL
-    | id
+    | qualifiedName
     // Salesforce tolerates paren pairs around each literal,
     // although this is not explicitly documented.
     | LPAREN whenLiteral RPAREN
@@ -662,7 +684,7 @@ soqlFunction
     | WEEK_IN_MONTH LPAREN dateFieldName RPAREN
     | WEEK_IN_YEAR LPAREN dateFieldName RPAREN
     | FIELDS LPAREN soqlFieldsParameter RPAREN
-    | DISTANCE LPAREN locationValue COMMA locationValue COMMA StringLiteral RPAREN
+    | DISTANCE LPAREN locationValue COMMA locationValue COMMA (StringLiteral | TextBlockLiteral) RPAREN
     | GROUPING LPAREN fieldName RPAREN
     | CONVERT_CURRENCY LPAREN fieldName RPAREN
     ;
@@ -722,6 +744,7 @@ value
     | BooleanLiteral         # booleanLiteralValue
     | signedNumber           # signedNumberValue
     | StringLiteral          # stringLiteralValue
+    | TextBlockLiteral       # textBlockLiteralValue
     | DateLiteral            # dateLiteralValue
     | TimeLiteral            # timeLiteralValue
     | DateTimeLiteral        # dateTimeLiteralValue
@@ -989,7 +1012,7 @@ returningFieldSpecList
     ;
 
 withDivisionAssign
-    : WITH DIVISION ASSIGN StringLiteral
+    : WITH DIVISION ASSIGN (StringLiteral | TextBlockLiteral | boundExpression)
     ;
 
 withDataCategory
@@ -1005,7 +1028,7 @@ withHighlight
     ;
 
 withSpellCorrection
-    : WITH SPELL_CORRECTION (ASSIGN BooleanLiteral)?
+    : WITH SPELL_CORRECTION (ASSIGN (BooleanLiteral | boundExpression))?
     ;
 
 withNetworkIn
@@ -1013,15 +1036,15 @@ withNetworkIn
     ;
 
 withNetworkAssign
-    : WITH NETWORK ASSIGN StringLiteral
+    : WITH NETWORK ASSIGN (StringLiteral | TextBlockLiteral)
     ;
 
 withPricebookIdAssign
-    : WITH PRICEBOOKID ASSIGN StringLiteral
+    : WITH PRICEBOOKID ASSIGN (StringLiteral | TextBlockLiteral)
     ;
 
 withMetadataAssign
-    : WITH METADATA ASSIGN StringLiteral
+    : WITH METADATA ASSIGN (StringLiteral | TextBlockLiteral)
     ;
 
 withModeClause
@@ -1069,7 +1092,7 @@ updateType
     : TRACKING | VIEWSTAT;
 
 networkList
-    : StringLiteral (COMMA networkList)?
+    : (StringLiteral | TextBlockLiteral) (COMMA networkList)?
     ;
 
 soslId

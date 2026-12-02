@@ -32,6 +32,26 @@ func (s *BaseApexParserListener) EnterTriggerCase(ctx *TriggerCaseContext) {}
 // ExitTriggerCase is called when production triggerCase is exited.
 func (s *BaseApexParserListener) ExitTriggerCase(ctx *TriggerCaseContext) {}
 
+// EnterAnonymousUnit is called when production anonymousUnit is entered.
+func (s *BaseApexParserListener) EnterAnonymousUnit(ctx *AnonymousUnitContext) {}
+
+// ExitAnonymousUnit is called when production anonymousUnit is exited.
+func (s *BaseApexParserListener) ExitAnonymousUnit(ctx *AnonymousUnitContext) {}
+
+// EnterAnonymousBlockMember is called when production anonymousBlockMember is entered.
+func (s *BaseApexParserListener) EnterAnonymousBlockMember(ctx *AnonymousBlockMemberContext) {}
+
+// ExitAnonymousBlockMember is called when production anonymousBlockMember is exited.
+func (s *BaseApexParserListener) ExitAnonymousBlockMember(ctx *AnonymousBlockMemberContext) {}
+
+// EnterAnonymousMemberDeclaration is called when production anonymousMemberDeclaration is entered.
+func (s *BaseApexParserListener) EnterAnonymousMemberDeclaration(ctx *AnonymousMemberDeclarationContext) {
+}
+
+// ExitAnonymousMemberDeclaration is called when production anonymousMemberDeclaration is exited.
+func (s *BaseApexParserListener) ExitAnonymousMemberDeclaration(ctx *AnonymousMemberDeclarationContext) {
+}
+
 // EnterCompilationUnit is called when production compilationUnit is entered.
 func (s *BaseApexParserListener) EnterCompilationUnit(ctx *CompilationUnitContext) {}
 
@@ -934,6 +954,12 @@ func (s *BaseApexParserListener) EnterStringLiteralValue(ctx *StringLiteralValue
 
 // ExitStringLiteralValue is called when production stringLiteralValue is exited.
 func (s *BaseApexParserListener) ExitStringLiteralValue(ctx *StringLiteralValueContext) {}
+
+// EnterTextBlockLiteralValue is called when production textBlockLiteralValue is entered.
+func (s *BaseApexParserListener) EnterTextBlockLiteralValue(ctx *TextBlockLiteralValueContext) {}
+
+// ExitTextBlockLiteralValue is called when production textBlockLiteralValue is exited.
+func (s *BaseApexParserListener) ExitTextBlockLiteralValue(ctx *TextBlockLiteralValueContext) {}
 
 // EnterDateLiteralValue is called when production dateLiteralValue is entered.
 func (s *BaseApexParserListener) EnterDateLiteralValue(ctx *DateLiteralValueContext) {}
